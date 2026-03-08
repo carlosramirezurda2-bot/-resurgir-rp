@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>JUEGO - RESURGIR RP</title>
+    <style>
+        :root { --neon: #00ff41; --danger: #ff0000; --bg: #020202; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: var(--neon); font-family: 'Courier New', monospace; overflow: hidden; display: flex; }
+
+        /* HEADER GIGANTE */
+        #header-top { position: fixed; top: 10px; width: 100%; text-align: center; z-index: 100; pointer-events: none; }
+        #header-top h1 { font-size: 5rem; margin: 0; letter-spacing: 20px; text-shadow: 0 0 20px var(--neon); opacity: 0.8; }
+
+        /* PANEL IZQUIERDO: ESTADO */
+        #left-panel { width: 300px; border-right: 1px solid var(--neon); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+        .status-box { border: 2px solid var(--neon); padding: 20px; text-align: center; background: rgba(0,255,65,0.05); }
+
+        /* ÁREA CENTRAL: EL JUEGO DE FOCO */
+        #main-monitor { flex-grow: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+        #radar-container { width: 400px; height: 400px; border: 3px solid var(--neon); border-radius: 50%; position: relative; overflow: hidden; background: radial-gradient(circle, #0a1a0a 0%, #000 100%); }
+        #target-dot { width: 20px; height: 20px; background: var(--danger); border-radius: 50%; position: absolute; box-shadow: 0 0 15px var(--danger); top: 50%; left: 50%; transform: translate(-50%, -50%); }
+        #safe-zone { width: 80px; height: 80px; border: 2px dashed var(--neon); border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+
+        /* PANEL DERECHO: PANTALLAS DE VIGILANCIA */
+        #right-panel { width: 350px; border-left: 1px solid var(--neon); padding: 20px; display: grid; grid-template-columns: 1fr; gap: 15px; background: rgba(0,0,0,0.5); z-index: 50; }
+        .screen-monitor { width: 100%; aspect-ratio: 16/9; border: 1px solid var(--neon); position: relative; background: #050505; display: flex; align-items: center; justify-content: center; font-size: 10px; }
+        .screen-monitor::before { content: "LIVE FEED"; position: absolute; top: 5px; left: 5px; color: var(--danger); animation: blink 1s infinite; }
+
+        /* MUERTE */
+        #death { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 1000; flex-direction: column; align-items: center; justify-content: center; color: var(--danger); }
+        .retry-btn { padding: 20px 60px; cursor: pointer; font-family: 'Courier New'; font-weight: bold; font-size: 1.5rem; background: var(--neon); border: none; color: black; margin-top: 30px; box-shadow: 0 0 20px var(--neon); }
+
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div id="header-top">
+        <h1>RESURGIR RP</h1>
+    </div>
+
+    <div id="left-panel">
+        <div class="status-box">
+            <div id="timer" style="font-size: 3rem;">00:00</div>
+            <p>TIEMPO DE ESTABILIDAD</p>
+        </div>
+        <div style="margin-top: 30px; font-size: 0.7rem; text-align: center;">
+            <p>EL RATÓN HA SIDO ANULADO.</p>
+            <p>USA LAS FLECHAS PARA MANTENER EL PUNTO ROJO DENTRO DEL CÍRCULO CENTRAL.</p>
+        </div>
+    </div>
+
+    <div id="main-monitor">
+        <div id="radar-container" onclick="startProtocol()">
+            <div id="safe-zone"></div>
+            <div id="target-dot"></div>
+            <div style="position: absolute; width: 100%; top: 50%; height: 1px; background: rgba(0,255,65,0.2);"></div>
+            <div style="position: absolute; height: 100%; left: 50%; width: 1px; background: rgba(0,255,65,0.2);"></div>
+        </div>
+        <p style="margin-top: 20px;">HAZ CLIC EN EL RADAR PARA INICIAR PROTOCOLO</p>
+    </div>
+
+    <div id="right-panel">
+        <div class="screen-monitor" id="mon-1">MONITOR_A: ACTIVO</div>
+        <div class="screen-monitor" id="mon-2">MONITOR_B: VIGILANCIA</div>
+        <div class="screen-monitor" id="mon-3">CAPTURA_RETINA: OK</div>
+    </div>
+
+    <div id="death">
+        <h1 style="font-size: 5rem;">PROTOCOLO FALLIDO</h1>
+        <p id="reason" style="font-size: 1.5rem;"></p>
+        <button class="retry-btn" onclick="location.reload()">RECONECTAR SISTEMA</button>
+    </div>
+
+    <script>
+        const dot = document.getElementById('target-dot');
+        const radar = document.getElementById('radar-container');
+        let dotX = 50, dotY = 50; // Porcentaje
+        let isAlive = true, gameStarted = false;
+        let driftX = 0.2, driftY = 0.2;
+
+        // Iniciar Bloqueo de Ratón
+        function startProtocol() {
+            if(gameStarted) return;
+            radar.requestPointerLock();
+            gameStarted = true;
+        }
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement !== radar && gameStarted) {
+                die("INTENTO DE DESBLOQUEO DE RATÓN");
+            }
+        });
+
+        // Control por flechas
+        const keys = {};
+        document.addEventListener('keydown', e => keys[e.key] = true);
+        document.addEventListener('keyup', e => keys[e.key] = false);
+
+        function update() {
+            if (!isAlive || !gameStarted) return;
+
+            // Movimiento automático (el "caos" que te saca del centro)
+            dotX += driftX;
+            dotY += driftY;
+
+            // Variar el caos aleatoriamente para que no sea predecible
+            if(Math.random() > 0.98) {
+                driftX = (Math.random() - 0.5) * 1.5;
+                driftY = (Math.random() - 0.5) * 1.5;
+            }
+
+            // Control del usuario
+            if (keys['ArrowLeft']) dotX -= 0.8;
+            if (keys['ArrowRight']) dotX += 0.8;
+            if (keys['ArrowUp']) dotY -= 0.8;
+            if (keys['ArrowDown']) dotY += 0.8;
+
+            // Aplicar posición visual
+            dot.style.left = dotX + '%';
+            dot.style.top = dotY + '%';
+
+            // Comprobar si está fuera del radar (Muerte instantánea)
+            if (dotX < 0 || dotX > 100 || dotY < 0 || dotY > 100) {
+                die("PÉRDIDA DE SEÑAL (FUERA DE RANGO)");
+            }
+
+            // Comprobar distancia al centro (Si se queda fuera del círculo punteado mucho tiempo)
+            let dist = Math.sqrt(Math.pow(dotX - 50, 2) + Math.pow(dotY - 50, 2));
+            if (dist > 18) { // 18% es el radio del círculo punteado
+                dot.style.background = "yellow";
+            } else {
+                dot.style.background = "red";
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        function die(reason) {
+            isAlive = false;
+            document.getElementById('reason').innerText = "MOTIVO: " + reason;
+            document.getElementById('death').style.display = "flex";
+            document.exitPointerLock();
+        }
+
+        // --- SEGURIDAD AVANZADA ---
+        
+        // Detectar si tiene más de un monitor (si la ventana es demasiado ancha)
+        if (window.screen.width > 2500) {
+            console.log("Múltiples monitores detectados");
+            document.getElementById('mon-2').innerHTML = "<span style='color:red'>ALERTA: DUAL MONITOR DETECTADO</span>";
+        }
+
+        // Si cambia de pestaña
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) die("DISTRACCIÓN DETECTADA (CAMBIO DE PESTAÑA)");
+        });
+
+        // Cronómetro
+        let secs = 0;
+        setInterval(() => {
+            if(isAlive && gameStarted) {
+                secs++;
+                const m = Math.floor(secs / 60).toString().padStart(2, '0');
+                const s = (secs % 60).toString().padStart(2, '0');
+                document.getElementById('timer').innerText = `${m}:${s}`;
+            }
+        }, 1000);
+
+        update();
+    </script>
+</body>
+</html>
